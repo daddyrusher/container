@@ -105,6 +105,8 @@ public enum XPCKeys: String {
     case networkConfig
     case networkResource
     case networkResources
+    /// A container's attachment to a network.
+    case networkAttachment
 
     /// Kernel
     case kernel
@@ -166,6 +168,8 @@ public enum XPCRoute: String {
     case containerCopyOut
     case containerExport
     case containerClean
+    case containerNetworkConnect
+    case containerNetworkDisconnect
 
     case pluginLoad
     case pluginGet

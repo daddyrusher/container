@@ -838,6 +838,27 @@ container network create [--internal] [--label <label> ...] [--option <option> .
 *   `--subnet <subnet>`: Set the IPv4 subnet for a network (CIDR format, e.g., 192.168.100.0/24)
 *   `--subnet-v6 <subnet-v6>`: Set the IPv6 prefix for a network (CIDR format, e.g., fd00:1234::/64)
 
+### `container network connect`
+
+Connects a container to a network. The container must not be running: the new network interface is added at the next start, after the interfaces of the networks the container is already connected to. If the container has no networks, the new network becomes its first one and carries its primary hostname.
+
+**Usage**
+
+```bash
+container network connect [--alias <alias> ...] [--mac-address <mac-address>] [--mtu <mtu>] [--debug] <network> <container>
+```
+
+**Arguments**
+
+*   `<network>`: Network name
+*   `<container>`: Container ID
+
+**Options**
+
+*   `--alias <alias>`: Add a DNS name for the container on the network; may be repeated
+*   `--mac-address <mac-address>`: Set the MAC address of the interface (format: XX:XX:XX:XX:XX:XX)
+*   `--mtu <mtu>`: Set the MTU of the interface (1280-65535, default: 1280)
+
 ### `container network delete (rm)`
 
 Deletes one or more networks. When deleting multiple networks, pass them as separate arguments. To delete all networks, use `--all`.
@@ -855,6 +876,25 @@ container network delete [--all] [--debug] [<network-names> ...]
 **Options**
 
 *   `-a, --all`: Delete all networks
+
+### `container network disconnect`
+
+Disconnects a container from a network. The container must not be running: the network interface is removed at the next start. If the first network is disconnected, the next one takes over the container's primary hostname. A container may be disconnected from all of its networks, which leaves it like a container created with `--network none`.
+
+**Usage**
+
+```bash
+container network disconnect [--debug] <network> <container>
+```
+
+**Arguments**
+
+*   `<network>`: Network name
+*   `<container>`: Container ID
+
+**Options**
+
+No options.
 
 ### `container network prune`
 

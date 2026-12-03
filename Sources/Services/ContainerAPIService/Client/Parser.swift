@@ -969,22 +969,9 @@ public struct Parser {
                 }
                 macAddress = value
             case "mtu":
-                guard let mtuValue = UInt32(value), mtuValue >= 1280, mtuValue <= 65535 else {
-                    throw ContainerizationError(
-                        .invalidArgument,
-                        message: "invalid mtu value '\(value)': must be between 1280 and 65535"
-                    )
-                }
-                mtu = mtuValue
+                mtu = try Self.networkMTU(value)
             case "alias":
-                do {
-                    aliases.append(try DNSMatchRule(value).description)
-                } catch {
-                    throw ContainerizationError(
-                        .invalidArgument,
-                        message: "invalid alias '\(value)': \(error)"
-                    )
-                }
+                aliases.append(try Self.networkAlias(value))
             default:
                 throw ContainerizationError(
                     .invalidArgument,
@@ -994,6 +981,36 @@ public struct Parser {
         }
 
         return ParsedNetwork(name: networkName, macAddress: macAddress, mtu: mtu, aliases: aliases)
+    }
+
+    /// Parses the MTU of a network attachment.
+    ///
+    /// - Parameter value: The MTU as text; it must be between 1280 and 65535.
+    /// - Returns: The MTU.
+    public static func networkMTU(_ value: String) throws -> UInt32 {
+        guard let mtu = UInt32(value), mtu >= 1280, mtu <= 65535 else {
+            throw ContainerizationError(
+                .invalidArgument,
+                message: "invalid mtu value '\(value)': must be between 1280 and 65535"
+            )
+        }
+        return mtu
+    }
+
+    /// Parses an alias of a network attachment into the normalized form of a `DNSMatchRule`.
+    ///
+    /// - Parameter value: An exact name such as `api.example.test`, or a name with a leading dot such as
+    ///   `.example.test` that matches every name below it.
+    /// - Returns: The normalized alias.
+    public static func networkAlias(_ value: String) throws -> String {
+        do {
+            return try DNSMatchRule(value).description
+        } catch {
+            throw ContainerizationError(
+                .invalidArgument,
+                message: "invalid alias '\(value)': \(error)"
+            )
+        }
     }
 
     // MARK: DNS

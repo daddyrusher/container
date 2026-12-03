@@ -277,6 +277,37 @@ public struct ContainersHarness: Sendable {
     }
 
     @Sendable
+    public func connectNetwork(_ message: XPCMessage) async throws -> XPCMessage {
+        let id = try Self.containerId(message)
+        guard let data = message.dataNoCopy(key: .networkAttachment) else {
+            throw ContainerizationError(.invalidArgument, message: "network attachment cannot be empty")
+        }
+        let attachment = try JSONDecoder().decode(AttachmentConfiguration.self, from: data)
+        try await service.connectNetwork(id: id, attachment: attachment)
+        return message.reply()
+    }
+
+    @Sendable
+    public func disconnectNetwork(_ message: XPCMessage) async throws -> XPCMessage {
+        let id = try Self.containerId(message)
+        guard let network = message.string(key: .networkId), !network.isEmpty else {
+            throw ContainerizationError(.invalidArgument, message: "network cannot be empty")
+        }
+        try await service.disconnectNetwork(id: id, network: network)
+        return message.reply()
+    }
+
+    private static func containerId(_ message: XPCMessage) throws -> String {
+        guard let id = message.string(key: .id) else {
+            throw ContainerizationError(.invalidArgument, message: "id cannot be empty")
+        }
+        guard ManagedContainer.nameValid(id) else {
+            throw ContainerizationError(.invalidArgument, message: "container ID \(id) is not a valid container ID")
+        }
+        return id
+    }
+
+    @Sendable
     public func diskUsage(_ message: XPCMessage) async throws -> XPCMessage {
         guard let containerId = message.string(key: .id) else {
             throw ContainerizationError(.invalidArgument, message: "id cannot be empty")

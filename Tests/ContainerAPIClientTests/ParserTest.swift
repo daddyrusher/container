@@ -1875,4 +1875,24 @@ struct ParserTest {
             return error.description.contains("invalid group") && error.description.contains("must be numeric")
         }
     }
+
+    @Test
+    func testNetworkMTU() throws {
+        #expect(try Parser.networkMTU("1280") == 1280)
+        #expect(try Parser.networkMTU("65535") == 65535)
+        for value in ["1279", "65536", "abc", ""] {
+            #expect(throws: ContainerizationError.self) {
+                _ = try Parser.networkMTU(value)
+            }
+        }
+    }
+
+    @Test
+    func testNetworkAlias() throws {
+        #expect(try Parser.networkAlias("API.Example.Test") == "api.example.test")
+        #expect(try Parser.networkAlias(".example.test") == ".example.test")
+        #expect(throws: ContainerizationError.self) {
+            _ = try Parser.networkAlias("bad..name")
+        }
+    }
 }

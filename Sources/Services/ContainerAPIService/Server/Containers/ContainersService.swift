@@ -441,6 +441,126 @@ public actor ContainersService {
         }
     }
 
+    /// Attach a container to a network.
+    ///
+    /// The container must not be running, because a virtual machine cannot gain a network interface
+    /// while it runs. The change takes effect at the next start. The new attachment is added after
+    /// the existing ones and carries the container ID as its hostname, unless the container has no
+    /// networks, in which case it becomes the first attachment and carries the primary hostname.
+    ///
+    /// The network is looked up without taking the networks service's state lock, which network
+    /// delete holds while it waits for this service's lock. Network delete removes the network from
+    /// its state while it holds this service's lock, so a network that is being deleted is either
+    /// still reported here and then refused by delete as connected, or no longer reported.
+    ///
+    /// - Parameters:
+    ///   - id: The container ID.
+    ///   - attachment: The attachment to add. Its hostname is assigned here.
+    public func connectNetwork(id: String, attachment: AttachmentConfiguration) async throws {
+        log.debug(
+            "ContainersService: enter",
+            metadata: [
+                "func": "\(#function)",
+                "id": "\(id)",
+                "network": "\(attachment.network)",
+            ]
+        )
+        defer {
+            log.debug(
+                "ContainersService: exit",
+                metadata: [
+                    "func": "\(#function)",
+                    "id": "\(id)",
+                ]
+            )
+        }
+
+        try await self.lock.withLock(logMetadata: ["acquirer": "\(#function)", "id": "\(id)"]) { context in
+            var state = try await self.getContainerState(id: id, context: context)
+            try Self.ensureNetworksEditable(id: id, state: state)
+
+            guard let networksService = await self.networksService else {
+                throw ContainerizationError(.internalError, message: "networks service is not available")
+            }
+            _ = try await networksService.plugin(for: attachment.network)
+
+            let path = self.containerRoot.appendingPathComponent(id)
+            let configuration = try StoredContainerConfiguration.read(at: path)
+            let primaryHostname = Utility.primaryHostname(containerId: id, dnsDomain: self.containerSystemConfig.dns.domain)
+            let networks = try NetworkAttachmentEditor.connect(
+                attachment,
+                to: configuration.networks,
+                containerId: id,
+                primaryHostname: primaryHostname
+            )
+
+            var existingNetworks = [AttachmentConfiguration]()
+            for (otherId, container) in await self.containers where otherId != id {
+                existingNetworks.append(contentsOf: container.snapshot.configuration.networks)
+            }
+            try AttachmentNameValidator.validate(networks: networks, existing: existingNetworks)
+
+            try StoredContainerConfiguration.setNetworks(networks, at: path)
+            state.snapshot.configuration.networks = networks
+            await self.setContainerState(id, state, context: context)
+        }
+    }
+
+    /// Detach a container from a network.
+    ///
+    /// The container must not be running. The change takes effect at the next start. When the first
+    /// attachment is removed, the next one takes its hostname. Removing the only attachment leaves
+    /// the container with no networks, as if it was created with `--network none`. The network does
+    /// not need to exist any more.
+    ///
+    /// - Parameters:
+    ///   - id: The container ID.
+    ///   - network: The ID of the network to detach from.
+    public func disconnectNetwork(id: String, network: String) async throws {
+        log.debug(
+            "ContainersService: enter",
+            metadata: [
+                "func": "\(#function)",
+                "id": "\(id)",
+                "network": "\(network)",
+            ]
+        )
+        defer {
+            log.debug(
+                "ContainersService: exit",
+                metadata: [
+                    "func": "\(#function)",
+                    "id": "\(id)",
+                ]
+            )
+        }
+
+        try await self.lock.withLock(logMetadata: ["acquirer": "\(#function)", "id": "\(id)"]) { context in
+            var state = try await self.getContainerState(id: id, context: context)
+            try Self.ensureNetworksEditable(id: id, state: state)
+
+            let path = self.containerRoot.appendingPathComponent(id)
+            let configuration = try StoredContainerConfiguration.read(at: path)
+            let networks = try NetworkAttachmentEditor.disconnect(network: network, from: configuration.networks, containerId: id)
+
+            try StoredContainerConfiguration.setNetworks(networks, at: path)
+            state.snapshot.configuration.networks = networks
+            await self.setContainerState(id, state, context: context)
+        }
+    }
+
+    /// Throws unless the networks of the container can be changed, which is only while it is stopped
+    /// and has no runtime helper.
+    private static func ensureNetworksEditable(id: String, state: ContainerState) throws {
+        guard state.snapshot.status == .stopped, state.client == nil else {
+            let status = state.snapshot.status == .stopped ? "starting" : "\(state.snapshot.status)"
+            throw ContainerizationError(
+                .invalidState,
+                message: "container \(id) is \(status); stop it before changing its networks"
+            )
+        }
+    }
+
     /// Create a new process in the container.
     public func createProcess(
         id: String,

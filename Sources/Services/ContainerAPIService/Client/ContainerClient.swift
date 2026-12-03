@@ -211,6 +211,30 @@ public struct ContainerClient: Sendable {
         }
     }
 
+    /// Attach a stopped container to a network. The change takes effect at the next start.
+    ///
+    /// - Parameters:
+    ///   - id: The container ID.
+    ///   - attachment: The attachment to add. The API server assigns its hostname.
+    public func connectNetwork(id: String, attachment: AttachmentConfiguration) async throws {
+        let request = XPCMessage(route: .containerNetworkConnect)
+        request.set(key: .id, value: id)
+        request.set(key: .networkAttachment, value: try JSONEncoder().encode(attachment))
+        try await xpcSend(message: request)
+    }
+
+    /// Detach a stopped container from a network. The change takes effect at the next start.
+    ///
+    /// - Parameters:
+    ///   - id: The container ID.
+    ///   - network: The ID of the network to detach from.
+    public func disconnectNetwork(id: String, network: String) async throws {
+        let request = XPCMessage(route: .containerNetworkDisconnect)
+        request.set(key: .id, value: id)
+        request.set(key: .networkId, value: network)
+        try await xpcSend(message: request)
+    }
+
     /// Get the disk usage for a container.
     public func diskUsage(id: String) async throws -> UInt64 {
         let request = XPCMessage(route: .containerDiskUsage)

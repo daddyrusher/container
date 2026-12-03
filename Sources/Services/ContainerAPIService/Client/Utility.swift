@@ -275,27 +275,6 @@ public struct Utility {
         networks: [Parser.ParsedNetwork],
         dnsDomain: String?,
     ) throws -> [AttachmentConfiguration] {
-        // Validate MAC addresses if provided
-        for network in networks {
-            if let mac = network.macAddress {
-                try validMACAddress(mac)
-            }
-        }
-
-        // make an FQDN for the first interface
-        let fqdn: String?
-        if !containerId.contains(".") {
-            // add default domain if it exists, and container ID is unqualified
-            if let dnsDomain {
-                fqdn = "\(containerId).\(dnsDomain)."
-            } else {
-                fqdn = nil
-            }
-        } else {
-            // use container ID directly if fully qualified
-            fqdn = "\(containerId)."
-        }
-
         guard networks.isEmpty else {
             // Check if this is only the default network with properties (e.g., MAC address)
             let isOnlyDefaultNetwork = networks.count == 1 && networks[0].name == builtinNetworkId
@@ -309,18 +288,11 @@ public struct Utility {
 
             // attach the first network using the fqdn, and the rest using just the container ID
             return try networks.enumerated().map { item in
-                let macAddress = try item.element.macAddress.map { try MACAddress($0) }
-                let mtu = item.element.mtu ?? 1280
-                let aliases = try qualifyAliases(item.element.aliases, dnsDomain: dnsDomain)
-                guard item.offset == 0 else {
-                    return AttachmentConfiguration(
-                        network: item.element.name,
-                        options: AttachmentOptions(hostname: containerId, macAddress: macAddress, mtu: mtu, aliases: aliases)
-                    )
-                }
-                return AttachmentConfiguration(
-                    network: item.element.name,
-                    options: AttachmentOptions(hostname: fqdn ?? containerId, macAddress: macAddress, mtu: mtu, aliases: aliases)
+                try attachmentConfiguration(
+                    containerId: containerId,
+                    network: item.element,
+                    isPrimary: item.offset == 0,
+                    dnsDomain: dnsDomain
                 )
             }
         }
@@ -329,7 +301,63 @@ public struct Utility {
         guard let builtinNetworkId else {
             throw ContainerizationError(.invalidState, message: "builtin network is not present")
         }
-        return [AttachmentConfiguration(network: builtinNetworkId, options: AttachmentOptions(hostname: fqdn ?? containerId, macAddress: nil, mtu: 1280))]
+        return [
+            AttachmentConfiguration(
+                network: builtinNetworkId,
+                options: AttachmentOptions(hostname: primaryHostname(containerId: containerId, dnsDomain: dnsDomain), macAddress: nil, mtu: 1280)
+            )
+        ]
+    }
+
+    /// Returns the hostname that the first network attachment of a container carries.
+    ///
+    /// An unqualified container ID gets the default DNS domain, if there is one, and becomes a fully
+    /// qualified name such as `foo.test.`. A container ID with a dot is taken to be qualified already.
+    /// Without a default domain an unqualified container ID is used as it is.
+    ///
+    /// - Parameters:
+    ///   - containerId: The container ID.
+    ///   - dnsDomain: The default DNS domain from the system configuration, if there is one.
+    /// - Returns: The hostname of the first attachment.
+    public static func primaryHostname(containerId: String, dnsDomain: String?) -> String {
+        guard !containerId.contains(".") else {
+            return "\(containerId)."
+        }
+        guard let dnsDomain else {
+            return containerId
+        }
+        return "\(containerId).\(dnsDomain)."
+    }
+
+    /// Builds the attachment of a container to one network.
+    ///
+    /// The MAC address is validated, the MTU defaults to 1280, and the aliases are qualified with the
+    /// default DNS domain. The first attachment of a container carries the hostname from
+    /// `primaryHostname(containerId:dnsDomain:)`, and every other attachment carries the container ID.
+    ///
+    /// - Parameters:
+    ///   - containerId: The container ID.
+    ///   - network: The parsed network specification.
+    ///   - isPrimary: Whether this is the first attachment of the container.
+    ///   - dnsDomain: The default DNS domain from the system configuration, if there is one.
+    /// - Returns: The attachment configuration.
+    public static func attachmentConfiguration(
+        containerId: String,
+        network: Parser.ParsedNetwork,
+        isPrimary: Bool,
+        dnsDomain: String?
+    ) throws -> AttachmentConfiguration {
+        if let mac = network.macAddress {
+            try validMACAddress(mac)
+        }
+        let macAddress = try network.macAddress.map { try MACAddress($0) }
+        let mtu = network.mtu ?? 1280
+        let aliases = try qualifyAliases(network.aliases, dnsDomain: dnsDomain)
+        let hostname = isPrimary ? primaryHostname(containerId: containerId, dnsDomain: dnsDomain) : containerId
+        return AttachmentConfiguration(
+            network: network.name,
+            options: AttachmentOptions(hostname: hostname, macAddress: macAddress, mtu: mtu, aliases: aliases)
+        )
     }
 
     /// Appends the default DNS domain to the aliases that have no domain of their own.

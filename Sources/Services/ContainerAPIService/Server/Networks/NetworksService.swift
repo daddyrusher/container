@@ -292,10 +292,11 @@ public actor NetworksService {
                             "error": "\(error.localizedDescription)",
                         ])
                 }
-            }
 
-            // having deleted successfully, remove the runtime state
-            await self.removeServiceState(key: id)
+                // Remove the runtime state while the container list is still locked, so a container
+                // operation that runs next, such as network connect, finds the network gone.
+                await self.removeServiceState(key: id)
+            }
         }
     }
 

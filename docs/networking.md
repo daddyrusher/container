@@ -263,6 +263,17 @@ ID             IMAGE            OS     ARCH   STATE    IP
 my-web-server  web-test:latest  linux  arm64  running  192.168.65.2
 ```
 
+To change the networks of an existing container, use `container network connect` and `container network disconnect` while it is created or stopped. The changes take effect the next time the container starts:
+
+```bash
+container create --name my-app web-test
+container network connect --alias api foo my-app
+container network disconnect default my-app
+container start my-app
+```
+
+A container cannot be connected to or disconnected from a network while it runs.
+
 You can delete networks that you create once no containers are attached:
 
 ```bash

@@ -287,6 +287,36 @@ struct UtilityTests {
         #expect(attachments[0].options.aliases.isEmpty)
     }
 
+    @Test("The first attachment carries the FQDN, unless the container ID is qualified or there is no domain")
+    func testPrimaryHostname() {
+        #expect(Utility.primaryHostname(containerId: "foo", dnsDomain: "test") == "foo.test.")
+        #expect(Utility.primaryHostname(containerId: "foo.example", dnsDomain: "test") == "foo.example.")
+        #expect(Utility.primaryHostname(containerId: "foo", dnsDomain: nil) == "foo")
+    }
+
+    @Test("A single attachment gets the default MTU, a qualified alias, and the hostname for its position")
+    func testAttachmentConfiguration() throws {
+        let network = Parser.ParsedNetwork(name: "backend", macAddress: "02:42:ac:11:00:02", aliases: ["api"])
+
+        let secondary = try Utility.attachmentConfiguration(containerId: "foo", network: network, isPrimary: false, dnsDomain: "test")
+        #expect(secondary.network == "backend")
+        #expect(secondary.options.hostname == "foo")
+        #expect(secondary.options.mtu == 1280)
+        #expect(secondary.options.aliases == ["api.test"])
+        #expect(secondary.options.macAddress?.description.lowercased() == "02:42:ac:11:00:02")
+
+        let primary = try Utility.attachmentConfiguration(containerId: "foo", network: network, isPrimary: true, dnsDomain: "test")
+        #expect(primary.options.hostname == "foo.test.")
+    }
+
+    @Test("A single attachment with a bad MAC address is rejected")
+    func testAttachmentConfigurationRejectsBadMAC() {
+        let network = Parser.ParsedNetwork(name: "backend", macAddress: "not-a-mac")
+        #expect(throws: ContainerizationError.self) {
+            _ = try Utility.attachmentConfiguration(containerId: "foo", network: network, isPrimary: false, dnsDomain: "test")
+        }
+    }
+
     @Test("Aliases without a domain get the default domain")
     func testQualifyAliasesAddsTheDefaultDomain() throws {
         let aliases = try Utility.qualifyAliases(["api", ".gateway"], dnsDomain: "test")
